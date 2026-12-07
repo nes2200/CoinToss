@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: cf551240000049d8a5b5450bd8f52a08
+TextureImporter:
+  externalObjects: {}
+  mipmaps:
+    enableMipMap: 0
+  textureSettings:
+    filterMode: 0
+    wrapU: 1
+    wrapV: 1
+  alphaIsTransparency: 1
+  textureType: 0
+  userData:
+  assetBundleName:
+  assetBundleVariant:

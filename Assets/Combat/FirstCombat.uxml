@@ -1,0 +1,80 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="FirstCombat.uss" />
+    <ui:VisualElement name="map-screen" class="map-screen">
+        <ui:VisualElement class="map-heading">
+            <ui:Label text="금고로 가는 길" class="map-title" />
+            <ui:Label name="map-inventory" class="map-seed" />
+            <ui:Label name="route-seed" class="map-seed" />
+        </ui:VisualElement>
+        <ui:ScrollView name="route-scroll" class="route-scroll" horizontal-scroller-visibility="Hidden">
+            <ui:VisualElement name="route-board" class="route-board" />
+        </ui:ScrollView>
+        <ui:VisualElement class="map-footer">
+            <ui:Label name="route-status" class="map-status" />
+            <ui:Button name="route-onward" class="action" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="battle-view" class="battle-view" style="display: none;">
+        <ui:VisualElement class="status-bar">
+            <ui:Label text="여행자" class="traveler-name" />
+            <ui:Label text="체력" class="hp-caption" />
+            <ui:Label name="player-hp" text="10 / 10" class="hp-number" />
+            <ui:Label name="guard" text="방어도   0" class="guard" />
+            <ui:Label name="battle-inventory" class="run-inventory" />
+            <ui:Label name="turn" text="1번째 전투 · 1턴" class="turn" />
+        </ui:VisualElement>
+        <ui:VisualElement class="vault">
+            <ui:ScrollView class="battle-scroll" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Auto">
+                <ui:VisualElement class="tabletop">
+                    <ui:VisualElement class="arena">
+                        <ui:VisualElement class="fighter">
+                            <ui:VisualElement class="portrait traveler" picking-mode="Ignore" />
+                            <ui:VisualElement class="vitals">
+                                <ui:Label text="여행자" class="name" />
+                                <ui:VisualElement class="track"><ui:VisualElement name="player-fill" class="hp-fill" /></ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="fighter">
+                            <ui:Label name="intent" text="예고   공격 2" class="enemy-intent" />
+                            <ui:VisualElement class="portrait sentinel" picking-mode="Ignore" />
+                            <ui:VisualElement class="vitals">
+                                <ui:VisualElement class="health-row">
+                                    <ui:Label text="금고지기" class="name" />
+                                    <ui:Label name="enemy-hp" text="10 / 10" class="health" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="track"><ui:VisualElement name="enemy-fill" class="hp-fill enemy-fill" /></ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="tray">
+                        <ui:VisualElement name="hand" class="hand" />
+                        <ui:VisualElement class="commands">
+                            <ui:Label name="message" text="공개할 순서대로 최대 두 개를 고르세요." class="message" />
+                            <ui:Button name="action" text="동전 굴리기" class="action" />
+                        </ui:VisualElement>
+                        <ui:Label name="history" class="history" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+            </ui:ScrollView>
+            <ui:VisualElement name="relic-strip" class="relic-strip" picking-mode="Ignore" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="flight-layer" class="overlay" picking-mode="Ignore" />
+    <ui:VisualElement name="confirmation" class="overlay confirmation">
+        <ui:VisualElement class="dialog">
+            <ui:Label text="선택할 수 있는 동전이 남아있습니다. 진짜 굴리시겠습니까?" class="question" />
+            <ui:Label name="consequence" class="consequence" />
+            <ui:VisualElement class="dialog-actions">
+                <ui:Button name="cancel" text="다시 선택" class="cancel" />
+                <ui:Button name="confirm" text="굴리기" class="action" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+    <ui:VisualElement name="reward-screen" class="overlay reward-screen">
+        <ui:ScrollView class="reward-scroll" horizontal-scroller-visibility="Hidden">
+            <ui:Label name="reward-heading" text="승리 보상" class="reward-heading" />
+            <ui:Label name="reward-instruction" class="reward-instruction" />
+            <ui:VisualElement name="reward-options" />
+        </ui:ScrollView>
+    </ui:VisualElement>
+</ui:UXML>
