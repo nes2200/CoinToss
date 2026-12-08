@@ -48,6 +48,10 @@ namespace CoinToss.Editor
             }
 
             AddFourthFloorBranch(RoomKind.Shop, 0);
+            var shrine = new MapRoom(6, 0, RoomKind.Shrine);
+            map.Rooms.Add(shrine);
+            path[4].Next.Add(shrine);
+            shrine.Next.Add(path[6]);
             map.Validate();
             AddFourthFloorBranch(RoomKind.Battle, 2);
             try

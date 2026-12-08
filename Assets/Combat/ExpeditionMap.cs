@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace CoinToss
 {
-    public enum RoomKind { Battle, Elite, Shop, Rest, Boss }
+    public enum RoomKind { Battle, Elite, Shop, Rest, Boss, Shrine }
 
     public sealed class MapRoom
     {
@@ -20,12 +20,12 @@ namespace CoinToss
             Kind = kind;
         }
 
-        public bool IsSupport => Kind == RoomKind.Shop || Kind == RoomKind.Rest;
+        public bool IsSupport => Kind == RoomKind.Shop || Kind == RoomKind.Rest || Kind == RoomKind.Shrine;
         public string Title => Kind switch
         {
             RoomKind.Battle => "전투", RoomKind.Elite => "엘리트",
             RoomKind.Shop => "상점", RoomKind.Rest => "휴식",
-            RoomKind.Boss => "보스전",
+            RoomKind.Boss => "보스전", RoomKind.Shrine => "신전",
             _ => throw new ArgumentOutOfRangeException()
         };
         public override string ToString() => $"{Floor}층 {Column + 1}열";
@@ -33,7 +33,7 @@ namespace CoinToss
 
     public sealed class ExpeditionMap
     {
-        public const int Floors = 8;
+        public const int Floors = 10;
         public const int Columns = 5;
         public const int StartColumn = Columns / 2;
         public const int FirstEliteFloor = 4;
@@ -103,12 +103,14 @@ namespace CoinToss
             int count = floor switch { 4 => 2, 5 => 3, _ => random.Next(2, 4) };
             while (columns.Count > count) columns.RemoveAt(random.Next(columns.Count));
             int shopIndex = random.Next(2);
+            int shrineIndex = floor == 6 ? random.Next(count) : -1;
             var row = new List<MapRoom>();
             for (int i = 0; i < count; i++)
             {
                 RoomKind kind = RoomKind.Battle;
                 if (floor == 4) kind = i == shopIndex ? RoomKind.Shop : RoomKind.Rest;
                 else if (floor == 5) kind = i == 1 ? RoomKind.Elite : RoomKind.Battle;
+                else if (i == shrineIndex) kind = RoomKind.Shrine;
                 else if (random.Next(4) == 0)
                     kind = (RoomKind)random.Next(floor < FirstEliteFloor ? (int)RoomKind.Shop : (int)RoomKind.Elite, (int)RoomKind.Rest + 1);
                 row.Add(new MapRoom(floor, columns[i], kind));
@@ -176,7 +178,7 @@ namespace CoinToss
             }
             var starts = Rooms.Where(r => r.Floor == 1).ToList();
             var ends = Rooms.Where(r => r.Floor == Floors).ToList();
-            if (starts.Count != 1 || ends.Count != 1) Fail("1층과 8층에 각각 한 노드가 필요합니다.");
+            if (starts.Count != 1 || ends.Count != 1) Fail($"1층과 {Floors}층에 각각 한 노드가 필요합니다.");
             var start = starts[0];
             var end = ends[0];
             if (start.Column != StartColumn) Fail($"시작점은 1층 {StartColumn + 1}열이어야 합니다: {start}");

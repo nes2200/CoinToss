@@ -7,6 +7,7 @@ namespace CoinToss
 {
     public sealed class RouteMapView
     {
+        private const float MinimumFloorHeight = 64f;
         private readonly VisualElement screen, board;
         private readonly ScrollView scroll;
         private readonly Label seedLabel, status;
@@ -17,6 +18,7 @@ namespace CoinToss
         private IReadOnlyList<MapRoom> visited;
         private MapRoom last;
         private bool canSelect;
+        private float dragStartY, dragStartOffset;
 
         public RouteMapView(VisualElement root, Action<MapRoom> enter, Action advance)
         {
@@ -24,19 +26,51 @@ namespace CoinToss
             this.advance = advance;
             screen = root.Q("map-screen");
             board = screen.Q("route-board");
+            board.style.minHeight = ExpeditionMap.Floors * MinimumFloorHeight;
             scroll = screen.Q<ScrollView>("route-scroll");
             seedLabel = screen.Q<Label>("route-seed");
             status = screen.Q<Label>("route-status");
             onward = screen.Q<Button>("route-onward");
             onward.clicked += advance;
             board.generateVisualContent += DrawPaths;
+            board.RegisterCallback<PointerDownEvent>(BeginMapDrag);
+            board.RegisterCallback<PointerMoveEvent>(DragMap);
+            board.RegisterCallback<PointerUpEvent>(EndMapDrag);
         }
 
         public void Detach()
         {
             onward.clicked -= advance;
             board.generateVisualContent -= DrawPaths;
+            board.UnregisterCallback<PointerDownEvent>(BeginMapDrag);
+            board.UnregisterCallback<PointerMoveEvent>(DragMap);
+            board.UnregisterCallback<PointerUpEvent>(EndMapDrag);
             board.Clear();
+        }
+
+        private void BeginMapDrag(PointerDownEvent evt)
+        {
+            if (evt.pointerId != PointerId.mousePointerId || evt.button != 0 || evt.target != board ||
+                scroll.verticalScroller.highValue <= 0f) return;
+            dragStartY = evt.position.y;
+            dragStartOffset = scroll.scrollOffset.y;
+            board.CapturePointer(evt.pointerId);
+            evt.StopPropagation();
+        }
+
+        private void DragMap(PointerMoveEvent evt)
+        {
+            if (evt.pointerId != PointerId.mousePointerId || !board.HasPointerCapture(evt.pointerId)) return;
+            float offset = dragStartOffset + dragStartY - evt.position.y;
+            scroll.verticalScroller.value = Mathf.Clamp(offset, 0f, scroll.verticalScroller.highValue);
+            evt.StopPropagation();
+        }
+
+        private void EndMapDrag(PointerUpEvent evt)
+        {
+            if (evt.button != 0 || !board.HasPointerCapture(evt.pointerId)) return;
+            board.ReleasePointer(evt.pointerId);
+            evt.StopPropagation();
         }
 
         public void Hide() => screen.style.display = DisplayStyle.None;

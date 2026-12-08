@@ -16,8 +16,6 @@
     border-bottom-color: #665b45;
 }
 .traveler-name { color: #e8dbbd; -unity-font-style: bold; font-size: 22px; margin-right: 24px; }
-.hp-caption, .hp-number { color: #ffac92; font-size: 18px; }
-.guard { color: #a6d4c9; font-size: 18px; margin-left: 20px; }
 .turn { flex-grow: 1; -unity-text-align: middle-right; font-size: 18px; color: #f6d493; }
 .vault {
     flex-grow: 1;
@@ -65,6 +63,8 @@
 .traveler { background-image: url("TravelerDuel.png"); }
 .sentinel { height: 194px; background-image: url("SentinelDuel.png"); }
 .vitals { width: 83%; max-width: 177px; }
+.traveler-vitals { width: 100%; max-width: 235px; }
+.guard { color: #31665c; font-size: 16px; }
 .health-row { justify-content: space-between; flex-wrap: wrap; }
 .name { color: #252b30; font-size: 19px; -unity-font-style: bold; }
 .health { color: #343b40; font-size: 16px; }
@@ -92,27 +92,37 @@
 .coin-card.selected:disabled, .coin-card.revealed:disabled { opacity: 1; }
 .order { min-height: 20px; font-size: 15px; color: #704b19; -unity-text-align: middle-center; }
 .coin-name { font-size: 18px; -unity-font-style: bold; color: #513819; }
+.grade-copper   { --metal-fill: #cc8156; --metal-rim: #854927; --metal-ink: #321c11; }
+.grade-iron     { --metal-fill: #556779; --metal-rim: #38495a; --metal-ink: #ffffff; }
+.grade-silver   { --metal-fill: #bdc9d6; --metal-rim: #77899d; --metal-ink: #263446; }
+.grade-gold     { --metal-fill: #efc354; --metal-rim: #a87721; --metal-ink: #49330a; }
+.grade-platinum { --metal-fill: #ddf6ee; --metal-rim: #609e92; --metal-ink: #214b46; }
 .seal {
     width: 74px;
     height: 74px;
     border-radius: 37px;
     border-width: 4px;
-    border-color: #e6bd74;
-    border-bottom-color: #916539;
-    background-color: #b78549;
-    color: #382820;
+    border-color: var(--metal-rim);
+    background-color: var(--metal-fill);
+    color: var(--metal-ink);
     -unity-text-align: middle-center;
     -unity-font-style: bold;
     font-size: 26px;
     margin: 3px 0;
 }
 .coin-card:hover .seal, .coin-card:focus .seal { border-color: #896033; }
-.coin-card.selected .seal { background-color: #ecbd6f; border-color: #63431c; }
+.coin-card.selected .seal { border-color: #63431c; }
 .coin-card.revealed .seal { border-color: #236648; }
 .face { color: #343b40; font-size: 16px; }
 .landed { -unity-font-style: bold; color: #236648; }
 .commands { margin-top: 8px; justify-content: center; flex-wrap: wrap; }
-.message { flex-shrink: 1; white-space: normal; font-size: 17px; color: #343b40; }
+.message { margin-top: 6px; flex-shrink: 1; white-space: normal; font-size: 17px; color: #343b40; -unity-text-align: middle-center; }
+.fate { min-width: 118px; padding: 4px 12px; border-radius: 12px; background-image: none; background-color: #324f50; align-items: stretch; }
+.fate > Label { color: #ffffff; font-size: 16px; -unity-font-style: bold; -unity-text-align: middle-center; }
+.fate:disabled { opacity: 0.78; }
+.fate-track { height: 4px; margin-top: 2px; background-color: #1c3031; }
+.fate-fill { height: 100%; background-color: #9ee3cd; }
+.fate-options { flex-wrap: wrap; }
 .action {
     padding: 6px 18px;
     margin-left: 12px;
@@ -152,6 +162,10 @@
     padding: 10px 14px;
 }
 .reward-choice:hover, .reward-choice:focus { border-color: #e2b777; background-color: #39454b; }
+.reward-choice.coin-choice, .reward-choice.coin-choice:hover, .reward-choice.coin-choice:focus {
+    border-left-width: 6px;
+    border-left-color: var(--metal-fill);
+}
 .reward-copy { flex-grow: 1; flex-shrink: 1; flex-basis: 0; margin-left: 12px; }
 .reward-copy > Label { -unity-text-align: middle-left; }
 .run-inventory { color: #f6d493; font-size: 16px; margin-left: 16px; }
@@ -163,7 +177,7 @@
 .map-seed { color: #e4e5db; font-size: 15px; }
 .route-scroll { flex-grow: 1; flex-basis: 0; }
 .route-scroll .unity-scroll-view__content-container { flex-grow: 1; }
-.route-board { align-self: center; flex-grow: 1; flex-shrink: 0; width: 100%; max-width: 850px; min-height: 408px; }
+.route-board { align-self: center; flex-grow: 1; flex-shrink: 0; width: 100%; max-width: 850px; }
 .floor-label { position: absolute; color: #586260; font-size: 14px; }
 .route-node {
     position: absolute; width: 15%; max-width: 98px; height: 40px; margin: 0;

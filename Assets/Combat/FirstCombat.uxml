@@ -5,8 +5,9 @@
             <ui:Label text="금고로 가는 길" class="map-title" />
             <ui:Label name="map-inventory" class="map-seed" />
             <ui:Label name="route-seed" class="map-seed" />
+            <ui:Button name="map-cheats" text="치트" class="cancel" />
         </ui:VisualElement>
-        <ui:ScrollView name="route-scroll" class="route-scroll" horizontal-scroller-visibility="Hidden">
+        <ui:ScrollView name="route-scroll" class="route-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Auto">
             <ui:VisualElement name="route-board" class="route-board" />
         </ui:ScrollView>
         <ui:VisualElement class="map-footer">
@@ -17,11 +18,9 @@
     <ui:VisualElement name="battle-view" class="battle-view" style="display: none;">
         <ui:VisualElement class="status-bar">
             <ui:Label text="여행자" class="traveler-name" />
-            <ui:Label text="체력" class="hp-caption" />
-            <ui:Label name="player-hp" text="10 / 10" class="hp-number" />
-            <ui:Label name="guard" text="방어도   0" class="guard" />
             <ui:Label name="battle-inventory" class="run-inventory" />
             <ui:Label name="turn" text="1번째 전투 · 1턴" class="turn" />
+            <ui:Button name="battle-cheats" text="치트" class="cancel" />
         </ui:VisualElement>
         <ui:VisualElement class="vault">
             <ui:ScrollView class="battle-scroll" horizontal-scroller-visibility="Hidden" vertical-scroller-visibility="Auto">
@@ -29,8 +28,12 @@
                     <ui:VisualElement class="arena">
                         <ui:VisualElement class="fighter">
                             <ui:VisualElement class="portrait traveler" picking-mode="Ignore" />
-                            <ui:VisualElement class="vitals">
-                                <ui:Label text="여행자" class="name" />
+                            <ui:VisualElement class="vitals traveler-vitals">
+                                <ui:VisualElement class="health-row">
+                                    <ui:Label text="여행자" class="name" />
+                                    <ui:Label name="player-hp" text="10 / 10" class="health" />
+                                    <ui:Label name="guard" text="방어도   0" class="guard" />
+                                </ui:VisualElement>
                                 <ui:VisualElement class="track"><ui:VisualElement name="player-fill" class="hp-fill" /></ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>
@@ -48,8 +51,12 @@
                     </ui:VisualElement>
                     <ui:VisualElement class="tray">
                         <ui:VisualElement name="hand" class="hand" />
+                        <ui:Label name="message" text="공개할 순서대로 최대 두 개를 고르세요." class="message" />
                         <ui:VisualElement class="commands">
-                            <ui:Label name="message" text="공개할 순서대로 최대 두 개를 고르세요." class="message" />
+                            <ui:Button name="fate" class="fate">
+                                <ui:Label name="fate-label" picking-mode="Ignore" />
+                                <ui:VisualElement class="fate-track" picking-mode="Ignore"><ui:VisualElement name="fate-fill" class="fate-fill" picking-mode="Ignore" /></ui:VisualElement>
+                            </ui:Button>
                             <ui:Button name="action" text="동전 굴리기" class="action" />
                         </ui:VisualElement>
                         <ui:Label name="history" class="history" />
@@ -60,6 +67,16 @@
         </ui:VisualElement>
     </ui:VisualElement>
     <ui:VisualElement name="flight-layer" class="overlay" picking-mode="Ignore" />
+    <ui:VisualElement name="fate-dialog" class="overlay confirmation">
+        <ui:VisualElement class="dialog">
+            <ui:Label name="fate-question" class="question" />
+            <ui:VisualElement class="dialog-actions fate-options">
+                <ui:Button name="fate-heads" class="action" />
+                <ui:Button name="fate-tails" class="action" />
+                <ui:Button name="fate-back" text="취소" class="cancel" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
     <ui:VisualElement name="confirmation" class="overlay confirmation">
         <ui:VisualElement class="dialog">
             <ui:Label text="선택할 수 있는 동전이 남아있습니다. 진짜 굴리시겠습니까?" class="question" />
@@ -76,5 +93,16 @@
             <ui:Label name="reward-instruction" class="reward-instruction" />
             <ui:VisualElement name="reward-options" />
         </ui:ScrollView>
+    </ui:VisualElement>
+    <ui:VisualElement name="cheat-panel" class="overlay confirmation">
+        <ui:VisualElement class="dialog">
+            <ui:Label text="치트" class="question" />
+            <ui:Label name="cheat-context" class="consequence" />
+            <ui:VisualElement class="dialog-actions" style="flex-wrap: wrap;">
+                <ui:Button name="close-cheats" text="닫기" class="cancel" />
+                <ui:Button name="fill-fate" text="운명 100퍼센트" class="action" />
+                <ui:Button name="clear-stage" text="스테이지 즉시 클리어" class="action" />
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>
