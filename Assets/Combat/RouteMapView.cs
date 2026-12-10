@@ -17,6 +17,7 @@ namespace CoinToss
         private ExpeditionMap map;
         private IReadOnlyList<MapRoom> visited;
         private MapRoom last;
+        private bool revealAll;
         private bool canSelect;
         private float dragStartY, dragStartOffset;
 
@@ -75,6 +76,20 @@ namespace CoinToss
 
         public void Hide() => screen.style.display = DisplayStyle.None;
 
+        public void SetRevealAll(bool enabled)
+        {
+            revealAll = enabled;
+            foreach (var element in board.Children())
+                if (element is Button button && button.userData is MapRoom room)
+                    button.text = DisplayTitle(room);
+        }
+
+        private string DisplayTitle(MapRoom room)
+        {
+            int visibleThrough = (last?.Floor ?? 0) + 3;
+            return revealAll || room.Floor <= visibleThrough || room.RevealedEarly ? room.Title : "?";
+        }
+
         public void Show(ExpeditionMap route, IReadOnlyList<MapRoom> path, string prompt, string nextAction)
         {
             map = route;
@@ -99,7 +114,7 @@ namespace CoinToss
             foreach (var room in map.Rooms)
             {
                 bool available = canSelect && map.CanEnter(last, room);
-                var button = new Button(() => enter(room)) { text = room.Title };
+                var button = new Button(() => enter(room)) { text = DisplayTitle(room), userData = room };
                 button.AddToClassList("route-node");
                 button.EnableInClassList("reachable", available);
                 button.EnableInClassList("traveled", IsVisited(room));

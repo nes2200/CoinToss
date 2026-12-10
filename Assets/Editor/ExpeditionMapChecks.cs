@@ -29,7 +29,7 @@ namespace CoinToss.Editor
             {
                 var kind = floor switch
                 {
-                    4 => RoomKind.Rest, 5 => RoomKind.Elite,
+                    4 => RoomKind.Rest, 5 => RoomKind.Elite, 7 => RoomKind.Event,
                     ExpeditionMap.Floors => RoomKind.Boss, _ => RoomKind.Battle
                 };
                 bool endpoint = floor == 1 || floor == ExpeditionMap.Floors;

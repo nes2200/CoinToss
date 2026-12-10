@@ -55,6 +55,8 @@ namespace CoinToss
         private Label fateLabel, fateQuestion;
         private VisualElement mapScreen, cheatPanel;
         private Button mapCheats, battleCheats, closeCheats, clearStage, fillFate;
+        private Button mapHackOn, mapHackOff;
+        private bool mapHackEnabled;
         private Label cheatContext;
         private Font koreanFont;
         private Phase phase;
@@ -113,6 +115,10 @@ namespace CoinToss
             closeCheats = root.Q<Button>("close-cheats");
             clearStage = root.Q<Button>("clear-stage");
             fillFate = root.Q<Button>("fill-fate");
+            mapHackOn = root.Q<Button>("map-hack-on");
+            mapHackOff = root.Q<Button>("map-hack-off");
+            mapHackOn.clicked += EnableMapHack;
+            mapHackOff.clicked += DisableMapHack;
             mapCheats.clicked += OpenCheats;
             battleCheats.clicked += OpenCheats;
             closeCheats.clicked += CloseCheats;
@@ -127,6 +133,7 @@ namespace CoinToss
             DrawInventory();
             DrawRunTotals();
             mapView = new RouteMapView(root, EnterRoom, AdvanceMap);
+            mapView.SetRevealAll(mapHackEnabled);
             if (map == null) OpenNewMap(useFixedMapSeed ? mapSeed : System.Guid.NewGuid().GetHashCode());
             else if (phase == Phase.Visiting) ShowSupportRoom();
             else if (phase == Phase.Map) ShowMap();
@@ -161,6 +168,8 @@ namespace CoinToss
             if (closeCheats != null) closeCheats.clicked -= CloseCheats;
             if (clearStage != null) clearStage.clicked -= ClearStage;
             if (fillFate != null) fillFate.clicked -= FillFate;
+            if (mapHackOn != null) mapHackOn.clicked -= EnableMapHack;
+            if (mapHackOff != null) mapHackOff.clicked -= DisableMapHack;
             if (cheatPanel != null && cheatPanel.style.display.value == DisplayStyle.Flex) CloseCheats();
             if (koreanFont != null) Destroy(koreanFont);
         }
@@ -174,6 +183,8 @@ namespace CoinToss
                 ? $"클리어할 장소 · {CurrentRoom.Floor}층 {CurrentRoom.Title}"
                 : "진행 중인 스테이지가 없습니다.";
             clearStage.SetEnabled(CanClearStage);
+            mapHackOn.SetEnabled(!mapHackEnabled);
+            mapHackOff.SetEnabled(mapHackEnabled);
             mapScreen.SetEnabled(false);
             battleView.SetEnabled(false);
             cheatPanel.style.display = DisplayStyle.Flex;
@@ -187,6 +198,16 @@ namespace CoinToss
             battleView.SetEnabled(true);
             if (phase == Phase.Map || phase == Phase.Visiting) mapCheats.Focus();
             else battleCheats.Focus();
+        }
+
+        private void EnableMapHack() => SetMapHack(true);
+        private void DisableMapHack() => SetMapHack(false);
+
+        private void SetMapHack(bool enabled)
+        {
+            mapHackEnabled = enabled;
+            mapView.SetRevealAll(enabled);
+            CloseCheats();
         }
 
         private void FillFate()
@@ -263,6 +284,11 @@ namespace CoinToss
         {
             if (phase != Phase.Map || !map.CanEnter(CurrentRoom, room)) return;
             route.Add(room);
+            if (room.Kind == RoomKind.Event)
+            {
+                ShowMap($"{room.Floor}층 이벤트 방을 지나왔습니다.");
+                return;
+            }
             if (room.Kind == RoomKind.Shop) StockShop();
             if (room.IsSupport) ShowSupportRoom();
             else StartBattle();

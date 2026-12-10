@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace CoinToss
 {
-    public enum RoomKind { Battle, Elite, Shop, Rest, Boss, Shrine }
+    public enum RoomKind { Battle, Elite, Shop, Rest, Boss, Shrine, Event }
 
     public sealed class MapRoom
     {
@@ -12,6 +12,7 @@ namespace CoinToss
         public readonly int Column;
         public readonly RoomKind Kind;
         public readonly List<MapRoom> Next = new List<MapRoom>();
+        public bool RevealedEarly { get; internal set; }
 
         public MapRoom(int floor, int column, RoomKind kind)
         {
@@ -26,6 +27,7 @@ namespace CoinToss
             RoomKind.Battle => "전투", RoomKind.Elite => "엘리트",
             RoomKind.Shop => "상점", RoomKind.Rest => "휴식",
             RoomKind.Boss => "보스전", RoomKind.Shrine => "신전",
+            RoomKind.Event => "이벤트",
             _ => throw new ArgumentOutOfRangeException()
         };
         public override string ToString() => $"{Floor}층 {Column + 1}열";
@@ -58,35 +60,11 @@ namespace CoinToss
             }
 
             for (int i = 0; i < Floors - 1; i++)
-            {
-                var lower = rows[i];
-                var upper = rows[i + 1];
-                if (i == 1)
-                {
-                    // Keep both support routes reachable from every second-floor node.
-                    int hub = upper.Count / 2;
-                    foreach (var room in lower) room.Next.Add(upper[hub]);
-                    for (int j = 0; j < upper.Count; j++)
-                        if (j != hub) lower[j < hub ? 0 : lower.Count - 1].Next.Add(upper[j]);
-                }
-                else if (i == 2)
-                {
-                    int hub = lower.Count / 2;
-                    for (int j = 0; j < lower.Count; j++)
-                    {
-                        if (j <= hub) lower[j].Next.Add(upper[0]);
-                        if (j >= hub) lower[j].Next.Add(upper[1]);
-                    }
-                }
-                else if (i == 3)
-                {
-                    lower[0].Next.AddRange(new[] { upper[0], upper[1] });
-                    lower[1].Next.AddRange(new[] { upper[1], upper[2] });
-                }
-                else ConnectRows(random, lower, upper);
-            }
+                ConnectRows(rows[i], rows[i + 1]);
 
             map.AddFourthFloorEliteBranch(random, rows);
+            foreach (var room in map.Rooms)
+                room.RevealedEarly = random.NextDouble() < (room.IsSupport ? 0.75 : 0.15);
             map.Validate();
             return map;
         }
@@ -99,11 +77,11 @@ namespace CoinToss
                 return new List<MapRoom> { new MapRoom(floor, StartColumn, kind) };
             }
 
-            var columns = Enumerable.Range(0, Columns).ToList();
-            int count = floor switch { 4 => 2, 5 => 3, _ => random.Next(2, 4) };
-            while (columns.Count > count) columns.RemoveAt(random.Next(columns.Count));
+            var columns = ChooseColumns(random, floor);
+            int count = columns.Length;
             int shopIndex = random.Next(2);
             int shrineIndex = floor == 6 ? random.Next(count) : -1;
+            int eventIndex = floor == 7 ? random.Next(count) : -1;
             var row = new List<MapRoom>();
             for (int i = 0; i < count; i++)
             {
@@ -111,11 +89,26 @@ namespace CoinToss
                 if (floor == 4) kind = i == shopIndex ? RoomKind.Shop : RoomKind.Rest;
                 else if (floor == 5) kind = i == 1 ? RoomKind.Elite : RoomKind.Battle;
                 else if (i == shrineIndex) kind = RoomKind.Shrine;
+                else if (i == eventIndex) kind = RoomKind.Event;
                 else if (random.Next(4) == 0)
                     kind = (RoomKind)random.Next(floor < FirstEliteFloor ? (int)RoomKind.Shop : (int)RoomKind.Elite, (int)RoomKind.Rest + 1);
                 row.Add(new MapRoom(floor, columns[i], kind));
             }
             return row;
+        }
+
+        private static int[] ChooseColumns(Random random, int floor)
+        {
+            if (floor == 2 || floor == 4) return new[] { 1, 3 };
+            if (floor == 3) return new[] { 1, 2, 3 };
+            if (floor == 5) return new[] { 0, 2, 4 };
+
+            // Keep each side reachable and bring both sides back toward the boss.
+            int left = floor == Floors - 1 ? 1 : random.Next(0, 2);
+            int right = floor == Floors - 1 ? 3 : random.Next(3, 5);
+            bool needsCenter = left == 0 && right == 4;
+            if (needsCenter || random.Next(2) == 0) return new[] { left, StartColumn, right };
+            return new[] { left, right };
         }
 
         // Only branch from a support room: every path through this elite has already
@@ -126,8 +119,11 @@ namespace CoinToss
             var support = rows[FirstEliteFloor - 1];
             var exit = rows[FirstEliteFloor];
             var candidates = Enumerable.Range(0, Columns).Where(column =>
-                (column < support[0].Column && entry[0].IsSupport) ||
-                (column > support[support.Count - 1].Column && entry[entry.Count - 1].IsSupport)).ToList();
+                (column < support[0].Column && entry[0].IsSupport
+                    && Math.Abs(entry[0].Column - column) <= 1 && Math.Abs(exit[0].Column - column) <= 1) ||
+                (column > support[support.Count - 1].Column && entry[entry.Count - 1].IsSupport
+                    && Math.Abs(entry[entry.Count - 1].Column - column) <= 1
+                    && Math.Abs(exit[exit.Count - 1].Column - column) <= 1)).ToList();
             if (candidates.Count == 0) return;
 
             int eliteColumn = candidates[random.Next(candidates.Count)];
@@ -138,23 +134,18 @@ namespace CoinToss
             Rooms.Add(elite);
         }
 
-        // A monotone walk across two sorted rows covers every endpoint without crossing edges.
-        private static void ConnectRows(Random random, List<MapRoom> lower, List<MapRoom> upper)
+        private static void ConnectRows(List<MapRoom> lower, List<MapRoom> upper)
         {
-            int a = 0, b = 0;
-            while (true)
+            foreach (var from in lower)
             {
-                lower[a].Next.Add(upper[b]);
-                bool moreA = a + 1 < lower.Count;
-                bool moreB = b + 1 < upper.Count;
-                if (!moreA && !moreB) return;
-                if (!moreA) b++;
-                else if (!moreB) a++;
-                else
+                foreach (var to in upper)
                 {
-                    int step = random.Next(3);
-                    if (step != 0) a++;
-                    if (step != 1) b++;
+                    int delta = to.Column - from.Column;
+                    if (Math.Abs(delta) > 1) continue;
+                    // When both diagonals fit, keep the rightward one and both straight paths.
+                    if (delta == -1 && lower.Exists(r => r.Column == to.Column)
+                        && upper.Exists(r => r.Column == from.Column)) continue;
+                    from.Next.Add(to);
                 }
             }
         }
@@ -192,6 +183,8 @@ namespace CoinToss
                 {
                     if (!incoming.ContainsKey(next) || next.Floor != room.Floor + 1)
                         Fail($"잘못된 연결 {room} → {next}");
+                    if (Math.Abs(next.Column - room.Column) > 1)
+                        Fail($"한 열을 초과하는 연결 {room} → {next}");
                     incoming[next].Add(room);
                 }
             }
