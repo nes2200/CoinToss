@@ -39,6 +39,15 @@ namespace CoinToss.Editor
                 if (floor > 1) path[floor - 2].Next.Add(room);
             }
 
+            // The main path uses column 1. Both extra starts can join it on floor 3.
+            foreach (int column in new[] { 0, 2 })
+            {
+                var room = new MapRoom(2, column, RoomKind.Battle);
+                map.Rooms.Add(room);
+                path[0].Next.Add(room);
+                room.Next.Add(path[2]);
+            }
+
             void AddFourthFloorBranch(RoomKind kind, int column)
             {
                 var room = new MapRoom(4, column, kind);

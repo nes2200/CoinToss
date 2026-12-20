@@ -39,6 +39,7 @@ namespace CoinToss
         public const int Columns = 5;
         public const int StartColumn = Columns / 2;
         public const int FirstEliteFloor = 4;
+        private const int MinSecondFloorRooms = 3;
         public readonly int Seed;
         public readonly List<MapRoom> Rooms = new List<MapRoom>();
 
@@ -59,7 +60,8 @@ namespace CoinToss
                 map.Rooms.AddRange(row);
             }
 
-            for (int i = 0; i < Floors - 1; i++)
+            rows[0][0].Next.AddRange(rows[1]);
+            for (int i = 1; i < Floors - 1; i++)
                 ConnectRows(rows[i], rows[i + 1]);
 
             map.AddFourthFloorEliteBranch(random, rows);
@@ -99,7 +101,15 @@ namespace CoinToss
 
         private static int[] ChooseColumns(Random random, int floor)
         {
-            if (floor == 2 || floor == 4) return new[] { 1, 3 };
+            if (floor == 2)
+            {
+                int count = random.Next(MinSecondFloorRooms, Columns + 1);
+                var columns = Enumerable.Range(0, Columns).ToList();
+                while (columns.Count > count)
+                    columns.RemoveAt(random.Next(columns.Count));
+                return columns.ToArray();
+            }
+            if (floor == 4) return new[] { 1, 3 };
             if (floor == 3) return new[] { 1, 2, 3 };
             if (floor == 5) return new[] { 0, 2, 4 };
 
@@ -174,6 +184,8 @@ namespace CoinToss
             var end = ends[0];
             if (start.Column != StartColumn) Fail($"시작점은 1층 {StartColumn + 1}열이어야 합니다: {start}");
             if (start.Kind != RoomKind.Battle) Fail("시작점은 일반 전투여야 합니다.");
+            if (Rooms.Count(r => r.Floor == 2) < MinSecondFloorRooms)
+                Fail($"2층에는 최소 {MinSecondFloorRooms}개의 방이 필요합니다.");
             if (end.Kind != RoomKind.Boss || end.Column != StartColumn)
                 Fail($"도착점은 {Floors}층 {StartColumn + 1}열의 보스전이어야 합니다.");
             if (kinds.Count != Enum.GetValues(typeof(RoomKind)).Length) Fail("지도에 누락된 방 종류가 있습니다.");
@@ -183,7 +195,7 @@ namespace CoinToss
                 {
                     if (!incoming.ContainsKey(next) || next.Floor != room.Floor + 1)
                         Fail($"잘못된 연결 {room} → {next}");
-                    if (Math.Abs(next.Column - room.Column) > 1)
+                    if (room != start && Math.Abs(next.Column - room.Column) > 1)
                         Fail($"한 열을 초과하는 연결 {room} → {next}");
                     incoming[next].Add(room);
                 }

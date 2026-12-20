@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine.UIElements;
+using static CoinToss.ChoicePanelView;
 
 namespace CoinToss
 {
@@ -17,8 +18,8 @@ namespace CoinToss
 
         private void StockShop()
         {
-            shopRelics = Relic.DrawVictoryRewards(ownedRelics);
-            shopCoins = VictoryRewards.DrawCoinOffers();
+            shopRelics = run.DrawRelics(3);
+            shopCoins = VictoryRewards.DrawCoinOffers(count: 3);
             purchasedShopCoins.Clear();
         }
 
@@ -26,57 +27,52 @@ namespace CoinToss
         {
             if (!InShop) return;
             mapView.Hide();
-            rewardOptions.Clear();
-            rewardHeading.text = selling ? "보유 동전 팔기" : $"{CurrentRoom.Floor}층 상점";
-            rewardInstruction.text = $"보유 판돈 {stakes} · 지갑 {wallet.Count}개";
-            if (receipt.Length > 0) rewardInstruction.text += $"\n{receipt}";
+            choices.Clear();
+            choices.Title = selling ? "보유 동전 팔기" : $"{CurrentRoom.Floor}층 상점";
+            choices.Instruction = $"보유 판돈 {run.Stakes} · 지갑 {run.Wallet.Count}개";
+            if (receipt.Length > 0) choices.Instruction += $"\n{receipt}";
 
             if (selling)
             {
-                AddLabel(rewardOptions, "reward-instruction").text =
+                AddLabel(choices.Options, "reward-instruction").text =
                     $"동전 하나를 팔면 판돈 {CoinSaleValue}을 받습니다. 지갑에는 최소 {CoinBattle.HandSize}개가 필요합니다.";
-                foreach (var group in wallet.GroupBy(coin => coin))
+                foreach (var group in run.Wallet.GroupBy(coin => coin))
                 {
                     BattleCoin coin = group.Key;
-                    var button = AddCoinButton(coin, $"{CoinFaces(coin)} · 보유 {group.Count()}개 · 1개 팔기",
+                    var button = choices.AddCoinButton(coin, $"{CoinFaces(coin)} · 보유 {group.Count()}개 · 1개 팔기",
                         () => SellCoin(coin));
-                    button.SetEnabled(wallet.Count > CoinBattle.HandSize);
+                    button.SetEnabled(run.Wallet.Count > CoinBattle.HandSize);
                 }
-                AddRewardButton("상품 보기", () => ShowShop(), "cancel");
+                choices.AddButton("상품 보기", () => ShowShop(), "cancel");
             }
             else
             {
-                AddLabel(rewardOptions, "reward-instruction").text = shopRelics.Count == 0
+                AddLabel(choices.Options, "reward-instruction").text = shopRelics.Count == 0
                     ? "판매할 유물을 모두 보유하고 있습니다." : $"유물 구매 · 개당 판돈 {RelicPrice}";
                 foreach (Relic relic in shopRelics)
                 {
-                    bool sold = ownedRelics.Contains(relic);
-                    var button = AddRewardButton("", () => BuyRelic(relic));
-                    AddRelicIcon(button, relic);
-                    AddRelicText(button, relic, "reward-copy");
+                    bool sold = run.Owns(relic);
+                    var button = choices.AddRelicButton(relic, () => BuyRelic(relic));
                     if (sold) AddLabel(button, "relic-description").text = "품절";
-                    button.SetEnabled(!sold && stakes >= RelicPrice);
+                    button.SetEnabled(!sold && run.Stakes >= RelicPrice);
                 }
-                AddLabel(rewardOptions, "reward-instruction").text = $"동전 구매 · 개당 판돈 {CoinPrice}";
+                AddLabel(choices.Options, "reward-instruction").text = $"동전 구매 · 개당 판돈 {CoinPrice}";
                 foreach (BattleCoin coin in shopCoins)
                 {
                     bool sold = purchasedShopCoins.Contains(coin);
-                    var button = AddCoinButton(coin, CoinFaces(coin) + (sold ? " · 품절" : ""), () => BuyCoin(coin));
-                    button.SetEnabled(!sold && stakes >= CoinPrice);
+                    var button = choices.AddCoinButton(coin, CoinFaces(coin) + (sold ? " · 품절" : ""), () => BuyCoin(coin));
+                    button.SetEnabled(!sold && run.Stakes >= CoinPrice);
                 }
-                AddRewardButton($"보유 동전 팔기 · 개당 판돈 +{CoinSaleValue}", () => ShowShop(true));
-                AddRewardButton("상점 나가기", AdvanceMap, "cancel");
+                choices.AddButton($"보유 동전 팔기 · 개당 판돈 +{CoinSaleValue}", () => ShowShop(true));
+                choices.AddButton("상점 나가기", AdvanceMap, "cancel");
             }
 
-            rewardScreen.style.display = DisplayStyle.Flex;
-            rewardOptions.Children().OfType<Button>().First(button => button.enabledInHierarchy).Focus();
+            choices.Show();
         }
 
         private void BuyRelic(Relic relic)
         {
-            if (!InShop || stakes < RelicPrice || !shopRelics.Contains(relic) || ownedRelics.Contains(relic)) return;
-            stakes -= RelicPrice;
-            ownedRelics.Add(relic);
+            if (!InShop || !shopRelics.Contains(relic) || !run.TryBuyRelic(relic, RelicPrice)) return;
             DrawInventory();
             DrawRunTotals();
             ShowShop(receipt: $"{relic.Name} 구매 · 판돈 −{RelicPrice}");
@@ -84,17 +80,16 @@ namespace CoinToss
 
         private void BuyCoin(BattleCoin coin)
         {
-            if (!InShop || stakes < CoinPrice || !shopCoins.Contains(coin) || !purchasedShopCoins.Add(coin)) return;
-            stakes -= CoinPrice;
-            wallet.Add(coin);
+            if (!InShop || !shopCoins.Contains(coin) || purchasedShopCoins.Contains(coin)) return;
+            if (!run.TryBuyCoin(coin, CoinPrice)) return;
+            purchasedShopCoins.Add(coin);
             DrawRunTotals();
             ShowShop(receipt: $"{coin.Name} 구매 · 판돈 −{CoinPrice}");
         }
 
         private void SellCoin(BattleCoin coin)
         {
-            if (!InShop || wallet.Count <= CoinBattle.HandSize || !wallet.Remove(coin)) return;
-            stakes += CoinSaleValue;
+            if (!InShop || !run.TrySellCoin(coin, CoinSaleValue)) return;
             DrawRunTotals();
             ShowShop(receipt: $"{coin.Name} 1개 판매 · 판돈 +{CoinSaleValue}");
         }

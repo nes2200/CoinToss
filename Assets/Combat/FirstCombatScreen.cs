@@ -2,65 +2,60 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Serialization;
+using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
+using static CoinToss.ChoicePanelView;
 
 namespace CoinToss
 {
     [RequireComponent(typeof(UIDocument))]
     public sealed partial class FirstCombatScreen : MonoBehaviour
     {
-        private enum Phase { Map, Visiting, Choosing, ChoosingFace, Confirming, Resolving, Reward, Finished }
-        private enum RewardPage { Overview, Relics, Coins }
+        private enum Phase { SelectingCharacter, SelectingStarter, Map, Visiting, Choosing, ChoosingFace, Confirming, Resolving, Reward, Finished }
 
         [SerializeField] private bool useFixedMapSeed;
         [SerializeField] private int mapSeed;
         [FormerlySerializedAs("goldPerVictory")]
         [SerializeField, Min(1)] private int stakesPerVictory = 10;
-        private ExpeditionMap map;
+
+        [Header("Sound Effects")]
+        [SerializeField] private AudioSource sfxSource;
+        [SerializeField] private AudioClip coinFlipSound;
+        [SerializeField] private AudioClip coinLandingSound;
+
+        [Header("Coin Animation")]
+        [SerializeField, Range(0f, 0.5f)] private float tossInterval = 0.2f;
+
+        private readonly RunState run = new();
+        private ExpeditionMap map => run.Map;
+        private MapRoom CurrentRoom => run.CurrentRoom;
+        private RunCharacter character => run.Character;
+        private BattleFlow flow;
+        private CoinBattle battle => flow?.Battle;
+        private TurnSelection selection => flow.Selection;
+
         private RouteMapView mapView;
-        private readonly List<MapRoom> route = new List<MapRoom>();
-        private MapRoom CurrentRoom => route.Count == 0 ? null : route[route.Count - 1];
-
-        private sealed class CoinCard
-        {
-            public Button Button;
-            public Label Order, Seal, Name, Heads, Tails;
-            public string GradeClass;
-        }
-
-        private readonly List<int> order = new List<int>(CoinBattle.Picks);
-        private readonly CoinCard[] cards = new CoinCard[CoinBattle.HandSize];
-        private readonly List<Relic> ownedRelics = new List<Relic> { Relic.TwinSeal };
-        private readonly List<BattleCoin> wallet = CoinBattle.CreateStartingWallet();
-        private int stakes;
-        private int runHealth = CoinBattle.StartingHealth;
-        private int runMaxHealth = CoinBattle.StartingHealth;
-        private int runFate = CoinBattle.StartingFate;
-        private bool pickingFateCoin;
-        private int dialogSlot;
-        private int fateSlot = -1;
-        private bool fateHeads;
-        private VictoryRewards rewards;
-        private RewardPage rewardPage;
-        private int victories;
-        private VisualElement root, playerBar, enemyBar, hand;
-        private Label turn, playerHp, enemyHp, guard, intent, message, history;
+        private RunPopupView popup;
+        private CheatPanelView cheats;
+        private ChoicePanelView choices;
+        private VictoryRewardView rewardView;
+        private CoinTossAnimator tossAnimator;
+        private bool popupOpen => popup != null && popup.IsOpen;
+        private readonly List<CoinCard> cards = new List<CoinCard>();
+        private VisualElement root, playerBar, hand, guardStatus;
+        private Label turn, playerHp, guard, message, selectionCount;
+        private Coroutine noticeTimer;
         private VisualElement battleView, confirmation, flightLayer;
-        private VisualElement relicStrip, rewardScreen, rewardOptions;
-        private Label rewardHeading, rewardInstruction, mapInventory, battleInventory;
+        private VisualElement relicStrip;
+        private Label mapInventory, battleInventory;
         private Label consequence;
-        private Button action, confirm, cancel;
+        private Button action, standNext, confirm, cancel;
         private Button fateButton, headsButton, tailsButton, backButton;
         private VisualElement fateDialog, fateFill;
         private Label fateLabel, fateQuestion;
-        private VisualElement mapScreen, cheatPanel;
-        private Button mapCheats, battleCheats, closeCheats, clearStage, fillFate;
-        private Button mapHackOn, mapHackOff;
         private bool mapHackEnabled;
-        private Label cheatContext;
         private Font koreanFont;
         private Phase phase;
-        private CoinBattle battle;
 
         private void OnEnable()
         {
@@ -72,28 +67,31 @@ namespace CoinToss
 
             turn = root.Q<Label>("turn");
             playerHp = root.Q<Label>("player-hp");
-            enemyHp = root.Q<Label>("enemy-hp");
             playerBar = root.Q("player-fill");
-            enemyBar = root.Q("enemy-fill");
             guard = root.Q<Label>("guard");
-            intent = root.Q<Label>("intent");
+            guardStatus = root.Q("guard-status");
+            selectionCount = root.Q<Label>("selection-count");
             message = root.Q<Label>("message");
-            history = root.Q<Label>("history");
+            popup = new RunPopupView(root, run.Log, SetPaused, AbandonRun);
+            choices = new ChoicePanelView(root);
+            RewardPage previousPage = rewardView?.Page ?? RewardPage.Overview;
+            rewardView = new VictoryRewardView(run, choices, RefreshInventory, CompleteVictory);
             hand = root.Q("hand");
             battleView = root.Q("battle-view");
+            BindStage();
             relicStrip = root.Q("relic-strip");
-            rewardScreen = root.Q("reward-screen");
-            rewardOptions = root.Q("reward-options");
-            rewardHeading = root.Q<Label>("reward-heading");
-            rewardInstruction = root.Q<Label>("reward-instruction");
             mapInventory = root.Q<Label>("map-inventory");
             battleInventory = root.Q<Label>("battle-inventory");
             confirmation = root.Q("confirmation");
             flightLayer = root.Q("flight-layer");
+            feedbackLayer = root.Q("feedback-layer");
             consequence = root.Q<Label>("consequence");
             confirm = root.Q<Button>("confirm");
             cancel = root.Q<Button>("cancel");
             action = root.Q<Button>("action");
+            standNext = root.Q<Button>("stand-next");
+            ability = root.Q<Button>("ability");
+            ability.clicked += ToggleAbility;
             fateButton = root.Q<Button>("fate");
             fateLabel = root.Q<Label>("fate-label");
             fateFill = root.Q("fate-fill");
@@ -106,72 +104,80 @@ namespace CoinToss
             headsButton.clicked += ChooseHeads;
             tailsButton.clicked += ChooseTails;
             backButton.clicked += CancelFace;
-            mapScreen = root.Q("map-screen");
-            cheatPanel = root.Q("cheat-panel");
-            cheatPanel.style.display = DisplayStyle.None;
-            cheatContext = root.Q<Label>("cheat-context");
-            mapCheats = root.Q<Button>("map-cheats");
-            battleCheats = root.Q<Button>("battle-cheats");
-            closeCheats = root.Q<Button>("close-cheats");
-            clearStage = root.Q<Button>("clear-stage");
-            fillFate = root.Q<Button>("fill-fate");
-            mapHackOn = root.Q<Button>("map-hack-on");
-            mapHackOff = root.Q<Button>("map-hack-off");
-            mapHackOn.clicked += EnableMapHack;
-            mapHackOff.clicked += DisableMapHack;
-            mapCheats.clicked += OpenCheats;
-            battleCheats.clicked += OpenCheats;
-            closeCheats.clicked += CloseCheats;
-            clearStage.clicked += ClearStage;
-            fillFate.clicked += FillFate;
+            cheats = new CheatPanelView(root, OpenCheats, ClearStage, FillFate, SetMapHack);
+            tossAnimator = new CoinTossAnimator(cards, flightLayer, sfxSource, coinFlipSound,
+                coinLandingSound, StartEdgeLight, () => popupOpen);
             action.clicked += OnAction;
+            standNext.clicked += ToggleStand;
             confirm.clicked += ConfirmRoll;
             cancel.clicked += CancelRoll;
             hand.Clear();
-            for (int slot = 0; slot < cards.Length; slot++)
-                cards[slot] = CreateCard(slot);
-            DrawInventory();
-            DrawRunTotals();
+            cards.Clear();
+            coinTip = root.Q("coin-tip");
+            hand.RegisterCallback<GeometryChangedEvent>(OnHandGeometryChanged);
             mapView = new RouteMapView(root, EnterRoom, AdvanceMap);
             mapView.SetRevealAll(mapHackEnabled);
-            if (map == null) OpenNewMap(useFixedMapSeed ? mapSeed : System.Guid.NewGuid().GetHashCode());
-            else if (phase == Phase.Visiting) ShowSupportRoom();
+            choices.Hide();
+            root.Q("character-screen").style.display = DisplayStyle.None;
+            if (map == null)
+            {
+                if (phase == Phase.SelectingStarter) ShowStarterRelics();
+                else ShowCharacterSelection();
+                return;
+            }
+            popup.SetToolsVisible(true);
+            DrawCharacter();
+            if (phase == Phase.Visiting) ShowSupportRoom();
             else if (phase == Phase.Map) ShowMap();
-            else if (phase == Phase.Reward)
-            {
-                mapView.Hide();
-                battleView.style.display = DisplayStyle.Flex;
-                ShowRewardPage(rewardPage);
-            }
-            else if (phase == Phase.Resolving && battle.Finished)
-            {
-                mapView.Hide();
-                battleView.style.display = DisplayStyle.Flex;
-                Finish();
-            }
-            else StartBattle();
+            else RestoreBattle(previousPage);
         }
 
         private void OnDisable()
         {
+            ClearNotice();
             StopAllCoroutines();
+            ResetCombatFeedback();
+            popup?.Detach();
+            cheats?.Detach();
+            choices?.Hide();
+            flightLayer?.Clear();
+            UnbindStage();
+            HideCoinTip();
+            hand?.UnregisterCallback<GeometryChangedEvent>(OnHandGeometryChanged);
             mapView?.Detach();
             if (action != null) action.clicked -= OnAction;
+            if (standNext != null) standNext.clicked -= ToggleStand;
+            if (ability != null) ability.clicked -= ToggleAbility;
             if (fateButton != null) fateButton.clicked -= ToggleFate;
             if (headsButton != null) headsButton.clicked -= ChooseHeads;
             if (tailsButton != null) tailsButton.clicked -= ChooseTails;
             if (backButton != null) backButton.clicked -= CancelFace;
             if (confirm != null) confirm.clicked -= ConfirmRoll;
             if (cancel != null) cancel.clicked -= CancelRoll;
-            if (mapCheats != null) mapCheats.clicked -= OpenCheats;
-            if (battleCheats != null) battleCheats.clicked -= OpenCheats;
-            if (closeCheats != null) closeCheats.clicked -= CloseCheats;
-            if (clearStage != null) clearStage.clicked -= ClearStage;
-            if (fillFate != null) fillFate.clicked -= FillFate;
-            if (mapHackOn != null) mapHackOn.clicked -= EnableMapHack;
-            if (mapHackOff != null) mapHackOff.clicked -= DisableMapHack;
-            if (cheatPanel != null && cheatPanel.style.display.value == DisplayStyle.Flex) CloseCheats();
             if (koreanFont != null) Destroy(koreanFont);
+        }
+
+        private void SetPaused(bool paused)
+        {
+            if (paused) HideCoinTip();
+            if (HasTraveler) travelerAnimator.speed = paused ? 0f : travelerSpeed;
+        }
+
+        private void AbandonRun()
+        {
+            StopAllCoroutines();
+            SceneManager.LoadScene(gameObject.scene.buildIndex);
+        }
+
+        private void LogBattleEvent(string entry) => run.LogBattleEvent(battle.Turn, entry);
+
+        private IEnumerator WaitBattleSeconds(float seconds)
+        {
+            while (seconds > 0f)
+            {
+                yield return null;
+                if (!popupOpen) seconds -= Time.unscaledDeltaTime;
+            }
         }
 
         private bool CanClearStage => phase == Phase.Visiting ||
@@ -179,54 +185,38 @@ namespace CoinToss
 
         private void OpenCheats()
         {
-            cheatContext.text = CanClearStage
-                ? $"클리어할 장소 · {CurrentRoom.Floor}층 {CurrentRoom.Title}"
-                : "진행 중인 스테이지가 없습니다.";
-            clearStage.SetEnabled(CanClearStage);
-            mapHackOn.SetEnabled(!mapHackEnabled);
-            mapHackOff.SetEnabled(mapHackEnabled);
-            mapScreen.SetEnabled(false);
-            battleView.SetEnabled(false);
-            cheatPanel.style.display = DisplayStyle.Flex;
-            closeCheats.Focus();
+            HideCoinTip();
+            cheats.Show(CanClearStage ? CurrentRoom : null, mapHackEnabled);
         }
-
-        private void CloseCheats()
-        {
-            cheatPanel.style.display = DisplayStyle.None;
-            mapScreen.SetEnabled(true);
-            battleView.SetEnabled(true);
-            if (phase == Phase.Map || phase == Phase.Visiting) mapCheats.Focus();
-            else battleCheats.Focus();
-        }
-
-        private void EnableMapHack() => SetMapHack(true);
-        private void DisableMapHack() => SetMapHack(false);
 
         private void SetMapHack(bool enabled)
         {
             mapHackEnabled = enabled;
             mapView.SetRevealAll(enabled);
-            CloseCheats();
+            cheats.Close();
         }
 
         private void FillFate()
         {
-            if (cheatPanel.style.display.value != DisplayStyle.Flex) return;
+            if (!cheats.IsOpen) return;
             if (phase == Phase.Map || phase == Phase.Visiting || phase == Phase.Finished)
-                runFate = CoinBattle.FullFate;
+            {
+                run.FillFate();
+                DrawRunTotals();
+            }
             if (phase == Phase.Choosing || phase == Phase.Resolving || phase == Phase.Finished)
             {
                 battle.FillFate();
-                DrawFate();
+                if (phase == Phase.Choosing) UpdateSelection();
+                else DrawFate();
             }
-            CloseCheats();
+            cheats.Close();
         }
 
         private void ClearStage()
         {
-            if (cheatPanel.style.display.value != DisplayStyle.Flex || !CanClearStage) return;
-            CloseCheats();
+            if (!cheats.IsOpen || !CanClearStage) return;
+            cheats.Close();
             if (phase == Phase.Visiting)
             {
                 AdvanceMap();
@@ -234,56 +224,29 @@ namespace CoinToss
             }
 
             StopAllCoroutines();
+            EndPaperMotion();
+            ResetCombatFeedback();
             flightLayer.Clear();
             battle.ClearStage();
             DrawVitals();
             Finish();
         }
 
-        private CoinCard CreateCard(int slot)
-        {
-            var card = new CoinCard { Button = new Button(() => Toggle(slot)) };
-            card.Button.AddToClassList("coin-card");
-            card.Order = AddLabel(card.Button, "order");
-            card.Seal = AddLabel(card.Button, "seal");
-            card.Name = AddLabel(card.Button, "coin-name");
-            card.Heads = AddLabel(card.Button, "face");
-            card.Tails = AddLabel(card.Button, "face");
-            hand.Add(card.Button);
-            return card;
-        }
-
-        private static Label AddLabel(VisualElement parent, string className)
-        {
-            var label = new Label { pickingMode = PickingMode.Ignore };
-            label.AddToClassList(className);
-            parent.Add(label);
-            return label;
-        }
-
-        private void OpenNewMap(int seed)
-        {
-            map = ExpeditionMap.Generate(seed);
-            route.Clear();
-            ShowMap();
-        }
-
         private void ShowMap(string summary = "")
         {
             phase = Phase.Map;
-            battleView.style.display = DisplayStyle.None;
+            HideBattleView();
             confirmation.style.display = DisplayStyle.None;
-            rewardScreen.style.display = DisplayStyle.None;
+            choices.Hide();
             bool cleared = CurrentRoom?.Floor == ExpeditionMap.Floors;
             string instruction = cleared ? $"{ExpeditionMap.Floors}층 돌파!" : CurrentRoom == null
                 ? "아래의 1층 전투에서 출발하세요." : "금색으로 표시된 다음 층의 장소를 고르세요.";
-            mapView.Show(map, route, (summary + "  " + instruction).Trim(), cleared ? "다음 지도" : null);
+            mapView.Show(map, run.Route, (summary + "  " + instruction).Trim(), cleared ? "다음 지도" : null);
         }
 
         private void EnterRoom(MapRoom room)
         {
-            if (phase != Phase.Map || !map.CanEnter(CurrentRoom, room)) return;
-            route.Add(room);
+            if (phase != Phase.Map || !run.TryEnter(room)) return;
             if (room.Kind == RoomKind.Event)
             {
                 ShowMap($"{room.Floor}층 이벤트 방을 지나왔습니다.");
@@ -297,7 +260,7 @@ namespace CoinToss
         private void ShowSupportRoom()
         {
             phase = Phase.Visiting;
-            battleView.style.display = DisplayStyle.None;
+            HideBattleView();
             if (CurrentRoom.Kind == RoomKind.Shrine)
             {
                 ShowShrine();
@@ -306,119 +269,151 @@ namespace CoinToss
             if (CurrentRoom.Kind == RoomKind.Rest)
             {
                 mapView.Hide();
-                rewardOptions.Clear();
-                rewardHeading.text = $"{CurrentRoom.Floor}층 휴식";
-                rewardInstruction.text = $"현재 체력 {runHealth} / {runMaxHealth} · 하나를 고르세요.";
-                int healedHealth = Mathf.Min(runMaxHealth, runHealth + runMaxHealth * 2 / 5);
-                var rest = AddRewardButton($"푹 쉬기 · 최대 체력의 40% 회복 → {healedHealth}/{runMaxHealth}",
-                    () => CompleteRest(healedHealth, runMaxHealth));
-                int mealHealth = runHealth + 2;
-                int mealMax = runMaxHealth + 2;
-                AddRewardButton($"든든한 식사 · 현재·최대 체력 +2 → {mealHealth}/{mealMax}",
-                    () => CompleteRest(mealHealth, mealMax));
-                rewardScreen.style.display = DisplayStyle.Flex;
-                rest.Focus();
+                choices.Clear();
+                choices.Title = $"{CurrentRoom.Floor}층 휴식";
+                choices.Instruction = $"현재 체력 {run.Health} / {run.MaxHealth} · 하나를 고르세요.";
+                choices.AddButton($"푹 쉬기 · 최대 체력의 40% 회복 → {run.RestHealth}/{run.MaxHealth}",
+                    () => CompleteRest(false));
+                choices.AddButton($"든든한 식사 · 현재·최대 체력 +{RunState.MealBonus} → " +
+                    $"{run.Health + RunState.MealBonus}/{run.MaxHealth + RunState.MealBonus}",
+                    () => CompleteRest(true));
+                choices.Show();
                 return;
             }
             ShowShop();
         }
 
-        private void CompleteRest(int health, int maxHealth)
+        private void CompleteRest(bool meal)
         {
             if (phase != Phase.Visiting || CurrentRoom.Kind != RoomKind.Rest) return;
-            runHealth = health;
-            runMaxHealth = maxHealth;
+            run.Rest(meal);
             DrawRunTotals();
-            ShowMap($"휴식 완료 · 체력 {runHealth}/{runMaxHealth}");
+            ShowMap($"휴식 완료 · 체력 {run.Health}/{run.MaxHealth}");
         }
 
         private void AdvanceMap()
         {
             if (phase == Phase.Visiting) ShowMap();
             else if (phase == Phase.Map && CurrentRoom?.Floor == ExpeditionMap.Floors)
-                OpenNewMap(new System.Random(map.Seed).Next());
+            {
+                run.NextMap();
+                ShowMap();
+            }
+        }
+
+        private void PrepareBattleView()
+        {
+            ShowBattleView();
+            fateDialog.style.display = DisplayStyle.None;
+            choices.Hide();
+            confirmation.style.display = DisplayStyle.None;
+            battleView.SetEnabled(true);
+            flightLayer.Clear();
         }
 
         private void StartBattle()
         {
-            mapView.Hide();
-            battleView.style.display = DisplayStyle.Flex;
-            battle = new CoinBattle(ownedRelics, CurrentRoom.Kind, victories,
-                wallet, runMaxHealth, runHealth, runFate);
-            fateDialog.style.display = DisplayStyle.None;
-            rewardScreen.style.display = DisplayStyle.None;
-            rewardOptions.Clear();
-            confirmation.style.display = DisplayStyle.None;
-            battleView.SetEnabled(true);
-            flightLayer.Clear();
-            history.text = "";
+            ClearNotice();
+            StopEdgeLights();
+            flow = new BattleFlow(run);
+            PrepareBattleView();
             BeginTurn();
+            LogBattleEvent($"{character.Name} · {CurrentRoom.Title} 시작 · 적 {battle.Enemies.Count}마리 · 운명 {battle.Fate}%");
+        }
+
+        private void RestoreBattle(RewardPage previousPage)
+        {
+            // Rebuild visual elements without dealing or committing a second time.
+            PrepareBattleView();
+            BuildCoinHand();
+            DrawVitals();
+            if (phase == Phase.Choosing || phase == Phase.ChoosingFace || phase == Phase.Confirming)
+            {
+                UpdateSelection();
+                if (phase == Phase.ChoosingFace) ShowFaceDialog(selection.DialogSlot);
+                else if (phase == Phase.Confirming) ShowConfirmation();
+                return;
+            }
+
+            LockRollControls();
+            for (int i = 0; i < flow.AppliedCount; i++)
+                tossAnimator.Reveal(flow.Results[i], i + 1);
+
+            if (phase == Phase.Reward)
+            {
+                ShowEndState(true);
+                battleView.SetEnabled(false);
+                rewardView.Show(previousPage);
+            }
+            else if (phase == Phase.Finished) ShowEndState(false);
+            else if (battle.Finished) Finish();
+            else StartCoroutine(Resolve(flow.Results));
         }
 
         private void BeginTurn()
         {
-            battle.Deal();
+            StopEdgeLights();
+            flow.BeginTurn();
             phase = Phase.Choosing;
-            order.Clear();
-            pickingFateCoin = false;
-            fateSlot = -1;
-            for (int slot = 0; slot < cards.Length; slot++)
-            {
-                CoinCard card = cards[slot];
-                BattleCoin coin = battle.Hand[slot];
-                card.Button.RemoveFromClassList("revealed");
-                if (card.GradeClass != null) card.Seal.RemoveFromClassList(card.GradeClass);
-                card.GradeClass = GradeClass(coin);
-                card.Seal.AddToClassList(card.GradeClass);
-                card.Seal.text = "◆";
-                card.Seal.style.visibility = Visibility.Visible;
-                card.Name.text = coin.Name;
-                card.Heads.RemoveFromClassList("landed");
-                card.Tails.RemoveFromClassList("landed");
-            }
+            BuildCoinHand();
             DrawVitals();
             UpdateSelection();
         }
 
-        private static string FaceText(BattleCoin coin, bool heads)
-        {
-            CoinEffect effect = heads ? coin.Heads : coin.Tails;
-            return $"{(heads ? "앞면" : "뒷면")}   {CoinBattle.NameOf(effect)}  {coin.PowerFor(effect)}";
-        }
-
-        private static string CoinFaces(BattleCoin coin) => $"[{coin.GradeName}] {FaceText(coin, true)} / {FaceText(coin, false)}";
-
-        private static string GradeClass(BattleCoin coin) => "grade-" + coin.Grade.ToString().ToLowerInvariant();
-
         private void Toggle(int slot)
         {
             if (phase != Phase.Choosing) return;
-            if (pickingFateCoin)
+            if (!selection.CanSelect(slot)) return;
+            if (slot == battle.PeekSlot)
             {
-                dialogSlot = slot;
-                phase = Phase.ChoosingFace;
-                BattleCoin coin = battle.Hand[slot];
-                fateQuestion.text = $"{coin.Name} · 어느 면으로 굴릴까요?";
-                headsButton.text = FaceText(coin, true);
-                tailsButton.text = FaceText(coin, false);
-                battleView.SetEnabled(false);
-                fateDialog.style.display = DisplayStyle.Flex;
-                headsButton.Focus();
+                ShowNotice("미리 본 동전은 면과 선택이 고정됩니다.");
                 return;
             }
-            if (order.Remove(slot))
+            if (selection.PickingPeek)
             {
-                if (fateSlot == slot) fateSlot = -1;
+                PeekCoin(slot);
+                return;
             }
-            else if (order.Count < CoinBattle.Picks) order.Add(slot);
+            if (selection.PickingFate)
+            {
+                if (!selection.TryOpenFace(slot))
+                {
+                    ShowNotice("이미 면을 정한 동전입니다. 다른 동전을 고르세요.");
+                    return;
+                }
+                ShowFaceDialog(slot);
+                return;
+            }
+            selection.ToggleCoin(slot);
             UpdateSelection();
+        }
+
+        private void ShowFaceDialog(int slot)
+        {
+            ClearNotice();
+            HideCoinTip();
+            phase = Phase.ChoosingFace;
+            BattleCoin coin = battle.Hand[slot];
+            fateQuestion.text = $"{coin.Name} · 어느 면으로 굴릴까요?";
+            if (character == RunCharacter.Debtor)
+            {
+                int fixedCount = selection.FixedCount + 1;
+                int count = selection.IndexOf(slot) >= 0 ? selection.Count : selection.Count + 1;
+                fateQuestion.text += $"\n{fixedCount}개 확정 · 총 {CoinBattle.FateCost(fixedCount)}% 소모" +
+                    $"\n현재 선택대로 굴리면 운명 {battle.Fate}% → {battle.FateAfterToss(count, fixedCount)}%";
+            }
+            headsButton.text = FaceText(coin, true);
+            tailsButton.text = FaceText(coin, false);
+            battleView.SetEnabled(false);
+            fateDialog.style.display = DisplayStyle.Flex;
+            headsButton.Focus();
         }
 
         private void ToggleFate()
         {
-            if (phase != Phase.Choosing || battle.Fate != CoinBattle.FullFate) return;
-            if (fateSlot >= 0) fateSlot = -1;
-            else pickingFateCoin = !pickingFateCoin;
+            if (phase != Phase.Choosing || !selection.CanToggleFate) return;
+            selection.ToggleFate();
+            ClearNotice();
             UpdateSelection();
         }
 
@@ -429,67 +424,99 @@ namespace CoinToss
         private void CloseFaceDialog(bool? heads)
         {
             if (phase != Phase.ChoosingFace) return;
-            if (heads.HasValue)
-            {
-                fateSlot = dialogSlot;
-                fateHeads = heads.Value;
-                if (!order.Contains(fateSlot)) order.Add(fateSlot);
-            }
-            pickingFateCoin = false;
+            selection.ChooseFace(heads);
             phase = Phase.Choosing;
             fateDialog.style.display = DisplayStyle.None;
             battleView.SetEnabled(true);
             UpdateSelection();
-            cards[dialogSlot].Button.Focus();
+            cards[selection.DialogSlot].Button.Focus();
         }
 
         private void DrawFate()
         {
-            fateFill.style.width = Length.Percent(battle.Fate);
-            bool ready = battle.Fate == CoinBattle.FullFate;
-            fateLabel.text = pickingFateCoin || fateSlot >= 0 ? "운명 취소"
-                : ready ? "운명 사용 · 100%" : $"운명 {battle.Fate}%";
-            fateButton.SetEnabled(phase == Phase.Choosing && ready);
+            fateFill.style.width = Length.Percent(Mathf.Abs(battle.Fate));
+            fateButton.EnableInClassList("in-debt", battle.Fate < 0);
+            fateLabel.text = selection.PickingFate && selection.FixedCount == 1 ? "추가 지정 취소"
+                : selection.PickingFate || selection.FixedCount > 0 ? "운명 취소"
+                : battle.Fate < 0 ? $"운명 {battle.Fate}%"
+                : battle.Fate == CoinBattle.FullFate ? "운명 사용 · 100%"
+                : battle.CanUseFate ? $"외상 · {battle.Fate}%" : $"운명 {battle.Fate}%";
+            fateButton.SetEnabled(phase == Phase.Choosing && selection.CanToggleFate);
+        }
+
+        private void ToggleStand()
+        {
+            if (phase != Phase.Choosing || !standNext.enabledInHierarchy) return;
+            selection.ToggleStand();
+            UpdateSelection();
         }
 
         private void UpdateSelection()
         {
-            for (int slot = 0; slot < cards.Length; slot++)
+            standNext.SetEnabled(selection.CanStand);
+            standNext.EnableInClassList("armed", selection.StandFirst);
+            for (int slot = 0; slot < cards.Count; slot++)
             {
-                CoinCard card = cards[slot];
-                int index = order.IndexOf(slot);
+                var card = cards[slot];
+                int index = selection.IndexOf(slot);
                 card.Button.EnableInClassList("selected", index >= 0);
-                card.Button.SetEnabled(index >= 0 || order.Count < CoinBattle.Picks);
-                card.Order.text = index >= 0 ? $"{index + 1}번째" : "";
-                BattleCoin coin = battle.Hand[slot];
-                card.Heads.text = FaceText(coin, true) + (slot == fateSlot && fateHeads ? " · 확정" : "");
-                card.Tails.text = FaceText(coin, false) + (slot == fateSlot && !fateHeads ? " · 확정" : "");
+                card.Button.EnableInClassList("unavailable", index < 0 && selection.Count == CoinBattle.Picks);
+                bool peeked = slot == battle.PeekSlot;
+                card.Button.EnableInClassList("peeked", peeked);
+                card.Order.text = selection.StandFirst && index == 0 ? "1 · 세우기"
+                    : peeked ? $"{index + 1} · 고정" : index < 0 ? "" : (index + 1).ToString();
+                card.FixedFace = selection.FixedFace(slot);
+                if (card.Model) card.Model.SetFate(card.FixedFace);
+                else card.Disc.SetFate(card.FixedFace);
             }
+            if (inspectedCoin >= 0) ShowCoinTip(inspectedCoin);
             DrawFate();
-            message.text = pickingFateCoin ? "면을 정할 동전을 고르세요."
-                : order.Count == CoinBattle.Picks
-                ? "선택한 동전을 다시 누르면 순서를 바꿀 수 있습니다."
-                : "공개할 순서대로 최대 두 개를 고르세요.";
-            action.text = $"동전 굴리기   {order.Count} / {CoinBattle.Picks}";
-            action.SetEnabled(!pickingFateCoin);
+            selectionCount.style.visibility = Visibility.Visible;
+            DrawAbility();
+            action.text = selection.Betting ? "더블 업 굴리기" : "굴리기";
+            action.SetEnabled(selection.CanRoll);
+        }
+
+        private void ShowNotice(string text)
+        {
+            ClearNotice();
+            message.text = text;
+            message.style.display = DisplayStyle.Flex;
+            noticeTimer = StartCoroutine(HideNoticeAfterDelay());
+        }
+
+        private IEnumerator HideNoticeAfterDelay()
+        {
+            yield return WaitBattleSeconds(1.8f);
+            message.style.display = DisplayStyle.None;
+            noticeTimer = null;
+        }
+
+        private void ClearNotice()
+        {
+            if (noticeTimer != null) StopCoroutine(noticeTimer);
+            noticeTimer = null;
+            message.style.display = DisplayStyle.None;
         }
 
         private void OnAction()
         {
             if (phase == Phase.Finished) { StartBattle(); return; }
-            if (phase != Phase.Choosing) return;
-            if (order.Count < CoinBattle.Picks)
-            {
-                phase = Phase.Confirming;
-                consequence.text = order.Count == 0
-                    ? "동전 효과 없이 적의 차례로 넘어갑니다."
-                    : "선택한 동전 한 개만 굴립니다.";
-                battleView.SetEnabled(false);
-                confirmation.style.display = DisplayStyle.Flex;
-                cancel.Focus();
-                return;
-            }
-            StartRoll();
+            if (phase != Phase.Choosing || !selection.CanRoll) return;
+            if (selection.Count < CoinBattle.Picks) ShowConfirmation();
+            else StartRoll();
+        }
+
+        private void ShowConfirmation()
+        {
+            HideCoinTip();
+            phase = Phase.Confirming;
+            consequence.text = selection.Count == 0
+                ? "동전 효과 없이 적의 차례로 넘어갑니다."
+                : "선택한 동전 한 개만 굴립니다.";
+            battleView.SetEnabled(false);
+            confirmation.style.display = DisplayStyle.Flex;
+            cancel.Focus();
         }
 
         private void CancelRoll()
@@ -498,6 +525,7 @@ namespace CoinToss
             phase = Phase.Choosing;
             confirmation.style.display = DisplayStyle.None;
             battleView.SetEnabled(true);
+            UpdateSelection();
             action.Focus();
         }
 
@@ -511,155 +539,163 @@ namespace CoinToss
 
         private void StartRoll()
         {
+            ClearNotice();
+            HideCoinTip();
             phase = Phase.Resolving;
+            int fixedCount = selection.FixedCount;
+            int before = battle.Fate;
+            flow.Commit();
+            LockRollControls();
+            if (character == RunCharacter.Debtor && (before < 0 || fixedCount > 0))
+            {
+                string reason = fixedCount == 0 ? "상환" : fixedCount == 2 ? "외상 · 두 개 확정"
+                    : before < CoinBattle.FullFate ? "외상 · 한 개 확정" : "운명 사용";
+                LogBattleEvent($"{reason} · 운명 {before}% → {battle.Fate}%");
+            }
+            if (flow.Results.Length == 0) LogBattleEvent("동전 없이 턴 넘김");
+            StartCoroutine(Resolve(flow.Results));
+        }
+
+        private void LockRollControls()
+        {
             action.SetEnabled(false);
+            ability.SetEnabled(false);
             foreach (var card in cards) card.Button.SetEnabled(false);
-            TossResult[] results = battle.Commit(order, fateSlot, fateHeads);
-            fateSlot = -1;
+            standNext.EnableInClassList("armed", selection.StandFirst);
+            standNext.SetEnabled(false);
+            selectionCount.text = selection.Betting ? "더블 업" : "";
             DrawFate();
-            StartCoroutine(Resolve(results));
         }
 
         private IEnumerator Resolve(TossResult[] results)
         {
-            var lines = new List<string>();
-            action.text = "진행 중";
-            history.text = "";
             if (results.Length > 0)
             {
-                yield return TossAndReveal(results, lines);
-                yield return new WaitForSecondsRealtime(.55f);
-                if (battle.Finished) { Finish(); yield break; }
+                if (flow.AppliedCount < results.Length)
+                {
+                    Coroutine flight = StartCoroutine(tossAnimator.Play(results, flow.AppliedCount,
+                        tossInterval, () => battle.Finished));
+                    yield return AnimateLandings(results);
+                    yield return flight;
+                }
+                if (selection.Betting)
+                {
+                    selectionCount.text = $"더블 업 · {SideName(results[0])} / {SideName(results[1])}";
+                }
+                if (battle.Finished)
+                {
+                    if (CanPlayMotions)
+                    {
+                        TriggerTraveler("Victory", 1.4f);
+                        yield return WaitForTurnEnd(1.52f);
+                        SetTravelerSpeed(1f);
+                    }
+                    else yield return WaitForTurnEnd(1.8f);
+                    Finish();
+                    yield break;
+                }
+                yield return WaitBattleSeconds(.5f);
             }
-            else lines.Add("동전 없이 턴 넘김");
 
-            message.text = "금고지기의 차례";
-            string enemyResult = battle.TakeEnemyTurn();
-            lines.Add(enemyResult);
-            history.text = $"{battle.Turn}턴   " + string.Join("   /   ", lines);
-            DrawVitals();
+            yield return PlayEnemyTurn();
             if (battle.Finished) { Finish(); yield break; }
-            yield return new WaitForSecondsRealtime(.85f);
+            yield return WaitForTurnEnd(.3f);
             BeginTurn();
         }
 
-        private IEnumerator TossAndReveal(TossResult[] results, List<string> lines)
+        private IEnumerator AnimateLandings(TossResult[] results)
         {
-            var flying = new Label[results.Length];
-            var starts = new Vector2[results.Length];
-            for (int i = 0; i < results.Length; i++)
+            for (int next = flow.AppliedCount; next < results.Length; next++)
             {
-                Label seal = cards[results[i].Slot].Seal;
-                starts[i] = flightLayer.WorldToLocal(seal.worldBound.min);
-                flying[i] = AddLabel(flightLayer, "seal");
-                flying[i].AddToClassList(cards[results[i].Slot].GradeClass);
-                flying[i].AddToClassList("flying");
-                flying[i].text = seal.text;
-                flying[i].style.left = starts[i].x;
-                flying[i].style.top = starts[i].y;
-                seal.style.visibility = Visibility.Hidden;
+                if (battle.Finished) yield break;
+                while (next >= tossAnimator.Landed)
+                    yield return null;
+                yield return WaitBattleSeconds(next == 0 ? .35f : .25f);
+                TossResult toss = results[next];
+                int position = next + 1;
+                // Both effects share one impact. Prefer a strike when either face deals damage.
+                CoinEffect motion = toss.HasEffect(CoinEffect.Drain) ? CoinEffect.Drain
+                    : toss.HasEffect(CoinEffect.Attack) ? CoinEffect.Attack
+                    : toss.HasFace(true) ? toss.Coin.Heads : toss.Coin.Tails;
+                yield return PlayCoinMotion(motion, battle.Target.Slot,
+                    () => ApplyCoinEffect(toss, position));
+                DrawEnemies();
             }
-
-            message.text = "동전 투척";
-            float elapsed = 0f;
-            int landed = 0;
-            while (landed < results.Length && !battle.Finished)
-            {
-                yield return null;
-                elapsed += Time.unscaledDeltaTime;
-                for (int i = landed; i < results.Length && !battle.Finished; i++)
-                {
-                    // Launch together. Longer flights land later in the selected order.
-                    float duration = .64f + .32f * i;
-                    float t = Mathf.Clamp01(elapsed / duration);
-                    float height = Mathf.Clamp(starts[i].y - 8f, 0f, 110f + 20f * i);
-                    flying[i].style.top = starts[i].y - 4f * height * t * (1f - t);
-                    if (t < 1f) continue;
-                    flying[i].RemoveFromHierarchy();
-                    cards[results[i].Slot].Seal.style.visibility = Visibility.Visible;
-                    Reveal(results[i], i + 1, lines);
-                    landed++;
-                }
-            }
-            flightLayer.Clear();
-            for (int i = landed; i < results.Length; i++)
-                cards[results[i].Slot].Seal.style.visibility = Visibility.Visible;
         }
 
-        private void Reveal(TossResult toss, int position, List<string> lines)
+        private static string SideName(TossResult toss) =>
+            toss.Standing ? "세우기" : toss.Side == Landing.Heads ? "앞면" : "뒷면";
+
+        private void ApplyCoinEffect(TossResult toss, int position)
         {
-            CoinCard card = cards[toss.Slot];
-            string side = toss.Heads ? "앞" : "뒤";
-            card.Seal.text = side;
-            card.Button.AddToClassList("revealed");
-            (toss.Heads ? card.Heads : card.Tails).AddToClassList("landed");
-            card.Order.text = $"{position}번째 공개";
-            string change = battle.Apply(toss);
-            message.text = $"{position}번째 동전 · {change}";
-            lines.Add($"{position}. {side}면 {CoinBattle.NameOf(toss.Effect)} → {change}");
-            history.text = string.Join("   /   ", lines);
-            DrawVitals();
+            string symbols = toss.Standing
+                ? $"{CoinBattle.NameOf(toss.Coin.Heads)} + {CoinBattle.NameOf(toss.Coin.Tails)}"
+                : CoinBattle.NameOf(toss.Side == Landing.Heads ? toss.Coin.Heads : toss.Coin.Tails);
+            int health = battle.Health;
+            int armor = battle.Guard;
+            // A relic can hit a different enemy if the main strike defeats its target.
+            var enemyHealth = new int[CoinBattle.MaxEnemies];
+            foreach (var enemy in battle.Enemies) enemyHealth[enemy.Slot - 1] = enemy.Health;
+            string change = flow.ApplyCoin(position - 1);
+            ShowCoinChanges(health, armor, enemyHealth);
+            string result = $"{position}번째 · {SideName(toss)} {symbols} · {change}";
+            ShowNotice(position > 1 ? message.text + "\n" + result : result);
+            LogBattleEvent($"{position}번째 동전 · {SideName(toss)} {symbols} → {change}");
+            DrawVitals(keepDefeated: CanPlayMotions);
         }
 
-        private void DrawVitals()
+        private void DrawVitals(bool keepDefeated = false)
         {
             turn.text = $"{CurrentRoom.Floor}층 {CurrentRoom.Title} · {battle.Turn}턴";
             playerHp.text = $"{battle.Health} / {battle.MaxHealth}";
-            enemyHp.text = $"{battle.EnemyHealth} / {battle.EnemyMaxHealth}";
             playerBar.style.width = Length.Percent(100f * battle.Health / battle.MaxHealth);
-            enemyBar.style.width = Length.Percent(100f * battle.EnemyHealth / battle.EnemyMaxHealth);
-            guard.text = $"방어도   {battle.Guard}";
-            intent.text = battle.EnemyAttack == 0 ? "예고   휴식" : $"예고   {(battle.EnemyAttack >= 4 ? "강공격" : "공격")} {battle.EnemyAttack}";
+            guardStatus.style.display = battle.Guard > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            guard.text = battle.Guard.ToString();
+            DrawEnemies(keepDefeated);
         }
 
         private void Finish()
         {
-            if (cheatPanel.style.display.value == DisplayStyle.Flex) CloseCheats();
-            phase = Phase.Finished;
-            pickingFateCoin = false;
-            fateSlot = -1;
-            DrawFate();
+            cheats.Close();
+            HideCoinTip();
+            selection.Reset();
             bool won = battle.EnemyHealth == 0;
+            phase = won ? Phase.Reward : Phase.Finished;
+            ShowEndState(won);
+            LogBattleEvent(turn.text);
+            if (!won) return;
+
+            run.BeginRewards(stakesPerVictory);
+            DrawRunTotals();
+            battleView.SetEnabled(false);
+            rewardView.Show(RewardPage.Overview);
+        }
+
+        private void ShowEndState(bool won)
+        {
+            StopEdgeLights();
+            standNext.SetEnabled(false);
+            ability.SetEnabled(false);
+            DrawFate();
             turn.text = won ? "승리" : "패배";
-            intent.text = "전투 종료";
-            message.text = won ? "금고지기를 쓰러뜨렸습니다." : "체력이 모두 소진됐습니다.";
-            if (won)
-            {
-                if (rewards == null)
-                {
-                    rewards = new VictoryRewards(Mathf.Max(1, stakesPerVictory), ownedRelics, CurrentRoom.Kind);
-                    stakes += rewards.Stakes;
-                    DrawRunTotals();
-                }
-                phase = Phase.Reward;
-                ShowRewardPage(RewardPage.Overview);
-                return;
-            }
+            DrawEnemies();
+            selectionCount.style.visibility = Visibility.Hidden;
+            ClearNotice();
+            if (won) return;
             action.text = "다시 전투하기";
             action.SetEnabled(true);
         }
 
-        private static void AddRelicIcon(VisualElement parent, Relic relic)
+        private void RefreshInventory()
         {
-            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
-            icon.AddToClassList("relic-icon");
-            icon.AddToClassList(relic.IconClass);
-            parent.Add(icon);
-        }
-
-        private static void AddRelicText(VisualElement parent, Relic relic, string layoutClass)
-        {
-            var copy = new VisualElement { pickingMode = PickingMode.Ignore };
-            copy.AddToClassList(layoutClass);
-            AddLabel(copy, "relic-title").text = relic.DisplayName;
-            AddLabel(copy, "relic-description").text = relic.Description;
-            parent.Add(copy);
+            DrawInventory();
+            DrawRunTotals();
         }
 
         private void DrawInventory()
         {
             relicStrip.Clear();
-            foreach (Relic relic in ownedRelics)
+            foreach (Relic relic in run.OwnedRelics)
             {
                 var slot = new VisualElement { focusable = true, tabIndex = 0 };
                 slot.AddToClassList("relic-slot");
@@ -671,142 +707,17 @@ namespace CoinToss
 
         private void DrawRunTotals()
         {
-            string totals = $"판돈 {stakes} · 지갑 {wallet.Count}개";
-            mapInventory.text = $"체력 {runHealth}/{runMaxHealth} · {totals}";
+            string totals = $"판돈 {run.Stakes} · 지갑 {run.Wallet.Count}개";
+            mapInventory.text = $"{character.Name} · 체력 {run.Health}/{run.MaxHealth} · 운명 {run.Fate}% · {totals}";
             battleInventory.text = totals;
-        }
-
-        private void ShowRewardPage(RewardPage page)
-        {
-            if (phase != Phase.Reward || rewards == null) return;
-            rewardPage = page;
-            battleView.SetEnabled(false);
-            rewardOptions.Clear();
-            switch (page)
-            {
-                case RewardPage.Overview:
-                    rewardHeading.text = $"{CurrentRoom.Title} 승리 보상";
-                    rewardInstruction.text = $"판돈 +{rewards.Stakes} 지급 완료 · 보유 판돈 {stakes}";
-                    if (rewards.Kind == RoomKind.Elite)
-                    {
-                        DrawEliteChoices();
-                        AddRewardButton("지도로 돌아가기", CompleteVictory, "cancel");
-                        break;
-                    }
-                    if (rewards.Kind == RoomKind.Boss)
-                        rewardInstruction.text += "\n유물과 동전을 각각 하나씩 고를 수 있습니다. 원하는 보상만 받고 떠나세요.";
-                    if (rewards.Relics.Count > 0)
-                    {
-                        var relic = rewards.TakenRelic;
-                        var button = AddRewardButton(relic == null ? "유물 고르기" : $"획득한 유물 · {relic.Name}",
-                            () => ShowRewardPage(RewardPage.Relics));
-                        button.SetEnabled(relic == null);
-                    }
-                    if (rewards.Coins.Count > 0)
-                    {
-                        var coin = rewards.TakenCoin;
-                        var button = AddRewardButton(coin.HasValue ? $"획득한 동전 · {coin.Value.Name}" : "동전 고르기",
-                            () => ShowRewardPage(RewardPage.Coins));
-                        button.SetEnabled(!coin.HasValue);
-                    }
-                    AddRewardButton("지도로 돌아가기", CompleteVictory, "cancel");
-                    break;
-                case RewardPage.Relics:
-                    rewardHeading.text = "유물 고르기";
-                    rewardInstruction.text = "유물 하나를 고르거나 보상 목록으로 돌아가세요.";
-                    foreach (Relic relic in rewards.Relics)
-                    {
-                        AddRelicChoice(relic);
-                    }
-                    AddRewardButton("선택하지 않음", BackToRewards, "cancel");
-                    break;
-                case RewardPage.Coins:
-                    rewardHeading.text = "동전 고르기";
-                    rewardInstruction.text = $"현재 지갑 {wallet.Count}개 · 받을 동전 하나를 고르세요.";
-                    foreach (BattleCoin coin in rewards.Coins)
-                    {
-                        AddCoinButton(coin, CoinFaces(coin), () => ClaimCoin(coin));
-                    }
-                    AddRewardButton("선택하지 않음", BackToRewards, "cancel");
-                    break;
-            }
-            rewardScreen.style.display = DisplayStyle.Flex;
-            foreach (var element in rewardOptions.Children())
-            {
-                if (!element.enabledInHierarchy) continue;
-                element.Focus();
-                break;
-            }
-        }
-
-        private Button AddRewardButton(string title, System.Action onClick, string styleClass = "reward-choice")
-        {
-            var button = new Button(onClick) { text = title };
-            button.AddToClassList(styleClass);
-            rewardOptions.Add(button);
-            return button;
-        }
-
-        private Button AddRelicChoice(Relic relic)
-        {
-            var button = AddRewardButton("", () => ClaimReward(relic));
-            AddRelicIcon(button, relic);
-            AddRelicText(button, relic, "reward-copy");
-            if (ownedRelics.Contains(relic) || (relic.Reforged != null && ownedRelics.Contains(relic.Reforged)))
-                AddLabel(button, "relic-description").text = "추가 보유 · 개별 발동";
-            return button;
-        }
-
-        private Button AddCoinButton(BattleCoin coin, string title, System.Action onClick)
-        {
-            Button button = AddRewardButton(title, onClick);
-            button.AddToClassList("coin-choice");
-            button.AddToClassList(GradeClass(coin));
-            return button;
-        }
-
-        private void DrawEliteChoices()
-        {
-            if (rewards.TakenRelic != null)
-                rewardInstruction.text += $"\n획득한 유물 · {rewards.TakenRelic.DisplayName}";
-            else if (rewards.TakenCoin.HasValue)
-                rewardInstruction.text += $"\n획득한 동전 · {rewards.TakenCoin.Value.Name}";
-            else
-            {
-                rewardInstruction.text += "\n희귀 유물과 은 동전 중 하나를 고르세요.";
-                AddRelicChoice(rewards.Relics[0]);
-                BattleCoin coin = rewards.Coins[0];
-                AddCoinButton(coin, CoinFaces(coin), () => ClaimCoin(coin));
-            }
-        }
-
-        private void BackToRewards() => ShowRewardPage(RewardPage.Overview);
-
-        private void ClaimReward(Relic relic)
-        {
-            if (phase != Phase.Reward || !rewards.Take(relic)) return;
-            ownedRelics.Add(relic);
-            DrawInventory();
-            BackToRewards();
-        }
-
-        private void ClaimCoin(BattleCoin coin)
-        {
-            if (phase != Phase.Reward || !rewards.Take(coin)) return;
-            wallet.Add(coin);
-            DrawRunTotals();
-            BackToRewards();
         }
 
         private void CompleteVictory()
         {
-            if (phase != Phase.Reward || rewardPage != RewardPage.Overview) return;
-            runHealth = battle.Health;
-            runFate = battle.Fate;
+            if (phase != Phase.Reward || rewardView.Page != RewardPage.Overview) return;
+            string summary = $"전투 승리 · 판돈 +{run.Rewards.Stakes}";
+            run.CompleteVictory(battle);
             DrawRunTotals();
-            string summary = $"전투 승리 · 판돈 +{rewards.Stakes}";
-            rewards = null;
-            victories++;
             battleView.SetEnabled(true);
             ShowMap(summary);
         }

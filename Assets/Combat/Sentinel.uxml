@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement name="enemy-portrait" class="portrait sentinel" picking-mode="Ignore" />
+    <ui:VisualElement class="vitals">
+        <ui:VisualElement class="track">
+            <ui:VisualElement name="enemy-fill" class="hp-fill enemy-fill" />
+            <ui:Label name="enemy-hp" text="10 / 10" class="health" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="health-row">
+            <ui:Label text="금고지기" class="name" />
+            <ui:VisualElement name="intent-status" class="vital-status intent-status" focusable="true" tabindex="0">
+                <ui:VisualElement class="effect-icon effect-attack" picking-mode="Ignore" />
+                <ui:Label name="intent" class="status-value" picking-mode="Ignore" />
+                <ui:Label name="intent-description" class="intent-tip" picking-mode="Ignore" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

@@ -54,11 +54,11 @@ namespace CoinToss
 
         private static readonly Relic[] Rewards = { CounterNail, ChangePurse, OverflowCup, FoldedShield, RedWick };
 
-        public static List<Relic> DrawVictoryRewards(ICollection<Relic> owned)
+        public static List<Relic> DrawOffers(ICollection<Relic> owned, int count)
         {
             var pool = new List<Relic>(Rewards);
             pool.RemoveAll(owned.Contains);
-            return VictoryRewards.DrawThree(pool);
+            return VictoryRewards.DrawOffers(pool, count);
         }
     }
 }

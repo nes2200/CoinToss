@@ -48,9 +48,9 @@ namespace CoinToss
             }
             bool offerRelics = Random.Range(0, 100) < OfferPercent;
             bool offerCoins = Random.Range(0, 100) < OfferPercent;
-            Relics = offerRelics ? Relic.DrawVictoryRewards(owned) : new List<Relic>();
+            Relics = offerRelics ? Relic.DrawOffers(owned, count: 1) : new List<Relic>();
             Coins = offerCoins
-                ? DrawCoinOffers()
+                ? DrawCoinOffers(count: 1)
                 : new List<BattleCoin>();
         }
 
@@ -71,14 +71,14 @@ namespace CoinToss
             return new BattleCoin(faces[heads], faces[tails], grade: grade);
         }
 
-        public static List<BattleCoin> DrawCoinOffers() =>
-            DrawThree(CoinBattle.CreateStartingWallet()
-                .Select(coin => new BattleCoin(coin.Heads, coin.Tails)).Distinct().ToList());
+        public static List<BattleCoin> DrawCoinOffers(int count) =>
+            DrawOffers(CoinBattle.CreateStartingWallet()
+                .Select(coin => new BattleCoin(coin.Heads, coin.Tails)).Distinct().ToList(), count);
 
-        public static List<T> DrawThree<T>(List<T> pool)
+        public static List<T> DrawOffers<T>(List<T> pool, int count)
         {
-            var offers = new List<T>(3);
-            while (offers.Count < 3 && pool.Count > 0)
+            var offers = new List<T>(count);
+            while (offers.Count < count && pool.Count > 0)
             {
                 int index = Random.Range(0, pool.Count);
                 offers.Add(pool[index]);
